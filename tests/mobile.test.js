@@ -42,6 +42,7 @@ const sample = () => JSON.parse(JSON.stringify({
   categories: [{ id: 'logement', name: 'Logement', color: '#f47230' }],
   incomes: [{ id: 'i1', date: '2026-11-01', amount: 2400.5, type: 'salaire', label: 'Salaire', accountId: 'principal' }],
   expenses: [{ id: 'e1', date: '2026-11-05', amount: 750, categoryId: 'logement', kind: 'fixe', label: 'Loyer; "appart"', accountId: 'livret' }],
+  transfers: [{ id: 't1', date: '2026-11-10', amount: 100, from: 'principal', to: 'livret', label: 'Épargne; "mensuelle"' }],
   recurring: [], budgets: { '2026-11': { global: 1700, categories: { logement: 750 } } },
   goals: [{ id: 'g1', name: 'Vacances', type: 'vacances', target: 1500, deadline: '', createdAt: '2026-11-01', percent: 8, archived: false, contributions: [{ id: 'c1', date: '2026-11-01', amount: 200, note: '' }] }],
 }));
@@ -180,14 +181,16 @@ test('anciens fichiers (sans comptes bancaires) : tout va dans le « Compte prin
 test('calculs : solde par compte et sélection de comptes', () => {
   const FC = require('../calc.js');
   const d = sample();
-  assert.strictEqual(FC.accountBalance(d, 'principal', '2026-11-30'), 2521);
-  assert.strictEqual(FC.accountBalance(d, 'livret', '2026-11-30'), 2250);
+  assert.strictEqual(FC.accountBalance(d, 'principal', '2026-11-30'), 2421, 'salaire − transfert vers le livret');
+  assert.strictEqual(FC.accountBalance(d, 'livret', '2026-11-30'), 2350, 'loyer + transfert reçu');
   assert.strictEqual(FC.accountBalance(d, 'livret', '2026-11-04'), 3000, 'dépense future non comptée');
   const only = FC.scopeData(d, ['livret']);
   assert.strictEqual(only.incomes.length, 0); assert.strictEqual(only.expenses.length, 1);
   assert.strictEqual(FC.monthlySalary(only), 0, 'salaire versé sur un autre compte');
   assert.strictEqual(FC.scopeData(d, []), d);
   assert.strictEqual(FC.monthSummary(FC.scopeData(d, ['principal', 'livret']), '2026-11', '2026-11-30').totalExpenses, 750);
+  assert.strictEqual(FC.monthSummary(only, '2026-11', '2026-11-30').totalIncome, 0, 'un transfert reçu n\'est pas un revenu');
+  assert.strictEqual(only.transfers.length, 1);
   d.recurring.push({ id: 'r1', label: 'Box', amount: 30, categoryId: 'logement', day: 2, startMonth: '2026-11', endMonth: '', active: true, skipped: [], accountId: 'livret' });
   FC.applyRecurring(d, '2026-11-30', () => 'x1');
   assert.strictEqual(d.expenses.find((e) => e.recurringId === 'r1').accountId, 'livret');

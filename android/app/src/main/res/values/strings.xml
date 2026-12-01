@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Finance_Care</string>
+    <string name="w_solde">Solde des comptes</string>
+    <string name="w_ajout">Ajout rapide</string>
+    <string name="w_budget">Budget du mois</string>
+    <string name="w_avenir">À venir et transferts</string>
+    <string name="w_solde_desc">Total et solde de chaque compte</string>
+    <string name="w_ajout_desc">Transfert, dépense ou revenu en un geste</string>
+    <string name="w_budget_desc">Reste à dépenser ce mois-ci</string>
+    <string name="w_avenir_desc">Dépenses récurrentes à venir et derniers transferts</string>
+    <string name="vide">Ouvrez Finance_Care pour afficher vos chiffres</string>
+    <string name="hors_ligne">Pas de connexion. Finance_Care s\'ouvrira dès le retour du réseau.</string>
+</resources>

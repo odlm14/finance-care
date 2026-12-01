@@ -6,6 +6,7 @@
   --line: #e4e6ea;
   --grid: #e7e7e7;
   --accent: #1b64be;
+  --transfer: #6a4ce2;
   --accent-soft: #e8f1fc;
   --good: #0aac23;
   --good-ink: #006c10;
@@ -387,4 +388,19 @@ summary { cursor: pointer; color: var(--accent); }
   .onboarding { padding: 1rem .8rem; }
   .stepper li { min-width: 0; font-size: 0; flex: 0; }
   .stepper li.active { font-size: .88rem; flex: 1; }
+}
+
+/* ----- Transferts entre comptes ----- */
+.transfer-route { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: nowrap; white-space: nowrap; }
+.transfer-route .arrow { color: var(--ink-2); font-weight: 700; }
+.transfer-list tr.future td { color: var(--ink-2); }
+.op-amt.transfer { color: var(--transfer); }
+.ops li.is-transfer .op-main small { color: var(--transfer); }
+.card.transfers { margin-top: 1rem; }
+.bank-transfers { color: var(--transfer); margin-top: .25rem; }
+@media (max-width: 760px) {
+  .card.transfers > p.muted { font-size: .8rem; }
+  .transfer-route { gap: .2rem; }
+  .tx.list.transfer-list tr { grid-template-columns: 1fr auto; grid-template-areas: "label amount" "type actions" "date actions"; row-gap: .2rem; }
+  .tx.list.transfer-list td:nth-child(3) { overflow: visible; }
 }

@@ -53,6 +53,7 @@
     objectifs: ['id', 'nom', 'type', 'montant_cible', 'date_limite', 'cree_le', 'pourcentage_salaire', 'archive'],
     versements: ['id', 'objectif_id', 'date', 'montant', 'note'],
     comptes_bancaires: ['id', 'nom', 'type', 'couleur', 'solde_initial', 'archive'],
+    transferts: ['id', 'date', 'montant', 'compte_debite', 'compte_credite', 'libelle'],
   };
   /* Comptes bancaires (ajoutés en version 2). Les anciens fichiers n'ont ni comptes_bancaires.csv
      ni colonne compte_id : tout est alors rattaché au « Compte principal » (migration douce). */
@@ -98,6 +99,7 @@
     const vers = [];
     for (const g of d.goals || []) for (const c of g.contributions || []) vers.push({ id: c.id, objectif_id: g.id, date: c.date, montant: c.amount, note: c.note || '' });
     f['versements.csv'] = toCSV(T.versements, vers);
+    f['transferts.csv'] = toCSV(T.transferts, (d.transfers || []).map((t) => ({ id: t.id, date: t.date, montant: t.amount, compte_debite: t.from, compte_credite: t.to, libelle: t.label || '' })));
     f['comptes_bancaires.csv'] = toCSV(T.comptes_bancaires, (d.accounts || []).map((a) => ({ id: a.id, nom: a.name, type: a.type, couleur: a.color, solde_initial: a.initialBalance || 0, archive: yn(a.archived) })));
     return f;
   }
@@ -130,6 +132,9 @@
         return o;
       }),
       recurring: rd('recurrentes').map((r) => ({ id: r.id, label: r.libelle, amount: n(r.montant), categoryId: r.categorie_id, day: n(r.jour) || 1, startMonth: r.debut, endMonth: r.fin || '', active: b(r.active), skipped: r.mois_ignores ? r.mois_ignores.split('|') : [], accountId: acc(r.compte_id) })),
+      // Transferts entre comptes (version 2.1) : un transfert vers un compte inconnu ou vers lui-même est ignoré.
+      transfers: rd('transferts').filter((t) => t.id && ids.has(t.compte_debite) && ids.has(t.compte_credite) && t.compte_debite !== t.compte_credite)
+        .map((t) => ({ id: t.id, date: t.date, amount: n(t.montant), from: t.compte_debite, to: t.compte_credite, label: t.libelle || '' })),
       budgets,
       goals: rd('objectifs').map((g) => ({
         id: g.id, name: g.nom, type: g.type || 'autre', target: n(g.montant_cible), deadline: g.date_limite || '', createdAt: g.cree_le || '',

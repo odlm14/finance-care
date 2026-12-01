@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Numéro de version : fourni par GitHub Actions (numéro de compilation), 1 en local.
+def buildNumber = (System.getenv('BUILD_NUMBER') ?: '1') as Integer
+
+android {
+    namespace 'ch.odlm14.financecare'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'ch.odlm14.financecare'
+        minSdk 24
+        // 34 : l'affichage reste sous la barre d'état (pas de plein écran forcé d'Android 15)
+        targetSdk 34
+        versionCode buildNumber
+        versionName "1.0.${buildNumber}"
+        // Adresse de la version mobile (GitHub Pages), la même que l'application installée depuis Chrome
+        buildConfigField 'String', 'APP_URL', '"https://odlm14.github.io/finance-care/"'
+    }
+
+    buildFeatures { buildConfig true }
+
+    signingConfigs {
+        // Clé fixe : chaque nouvel APK s'installe par-dessus l'ancien sans perdre les données
+        fixe {
+            storeFile file('../keystore/finance-care.keystore')
+            storePassword 'financecare'
+            keyAlias 'financecare'
+            keyPassword 'financecare'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.fixe
+        }
+        debug {
+            signingConfig signingConfigs.fixe
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

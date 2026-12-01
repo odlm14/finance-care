@@ -1,0 +1,53 @@
+# Construit l'application Android de Finance_Care (avec ses widgets).
+# Sur la branche main : l'APK est publié dans « Releases » pour être téléchargé depuis le téléphone.
+# Sur une autre branche : l'APK est seulement compilé (fichier disponible dans l'onglet Actions).
+name: APK Android
+
+on:
+  push:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Compilation de l'APK
+        run: |
+          gradle -p android assembleRelease --no-daemon --stacktrace
+          cp android/app/build/outputs/apk/release/app-release.apk finance-care.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finance-care-apk
+          path: finance-care.apk
+
+      - name: Publication dans Releases
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v1.0.${{ github.run_number }}
+          name: Finance_Care Android 1.0.${{ github.run_number }}
+          body: |
+            Sur le téléphone : téléchargez **finance-care.apk** ci-dessous, ouvrez-le et acceptez l'installation.
+            Ensuite : appui long sur l'écran d'accueil → Widgets → Finance_Care.
+          files: finance-care.apk
+          make_latest: true

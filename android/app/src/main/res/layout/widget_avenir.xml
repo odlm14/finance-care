@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" style="@style/W.Racine" android:id="@+id/racine">
+    <LinearLayout style="@style/W.Ligne" android:paddingTop="0dp">
+        <TextView style="@style/W.Logo" />
+        <TextView style="@style/W.Titre" android:text="À venir et transferts" />
+        <TextView style="@style/W.Heure" android:id="@+id/heure" />
+    </LinearLayout>
+    <LinearLayout style="@style/W.Ligne" android:id="@+id/l1" android:visibility="gone">
+        <TextView style="@style/W.Nom" android:id="@+id/lnom1" />
+        <TextView style="@style/W.Montant" android:id="@+id/lval1" />
+    </LinearLayout>
+    <LinearLayout style="@style/W.Ligne" android:id="@+id/l2" android:visibility="gone">
+        <TextView style="@style/W.Nom" android:id="@+id/lnom2" />
+        <TextView style="@style/W.Montant" android:id="@+id/lval2" />
+    </LinearLayout>
+    <LinearLayout style="@style/W.Ligne" android:id="@+id/l3" android:visibility="gone">
+        <TextView style="@style/W.Nom" android:id="@+id/lnom3" />
+        <TextView style="@style/W.Montant" android:id="@+id/lval3" />
+    </LinearLayout>
+    <LinearLayout style="@style/W.Ligne" android:id="@+id/l4" android:visibility="gone">
+        <TextView style="@style/W.Nom" android:id="@+id/lnom4" />
+        <TextView style="@style/W.Montant" android:id="@+id/lval4" />
+    </LinearLayout>
+    <TextView style="@style/W.Vide" android:id="@+id/vide" />
+</LinearLayout>

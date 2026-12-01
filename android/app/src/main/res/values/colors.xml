@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bleu">#1B64BE</color>
+    <color name="violet">#6A4CE2</color>
+    <color name="vert">#0A9C3A</color>
+    <color name="rouge">#D63A3A</color>
+    <color name="orange">#E09A00</color>
+    <color name="encre">#141A24</color>
+    <color name="encre2">#5E6878</color>
+    <color name="carte">#FAFBFF</color>
+    <color name="ligne">#E3E7EE</color>
+</resources>

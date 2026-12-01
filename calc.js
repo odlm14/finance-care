@@ -307,15 +307,48 @@
   }
 
   /* ---------- Comptes bancaires ----------
-     Solde d'un compte = solde de départ + revenus − dépenses enregistrés jusqu'à aujourd'hui. */
+     Solde d'un compte = solde de départ + revenus − dépenses + transferts reçus − transferts envoyés,
+     enregistrés jusqu'à aujourd'hui. */
   function accountBalance(data, accountId, today) {
     const a = (data.accounts || []).find((x) => x.id === accountId);
     if (!a) return 0;
-    const upTo = (x) => x.accountId === accountId && (!today || x.date <= today);
-    return round2((Number(a.initialBalance) || 0) + sum((data.incomes || []).filter(upTo), (i) => i.amount) - sum((data.expenses || []).filter(upTo), (e) => e.amount));
+    const when = (x) => !today || x.date <= today;
+    const upTo = (x) => x.accountId === accountId && when(x);
+    const tr = (data.transfers || []).filter(when);
+    return round2((Number(a.initialBalance) || 0) + sum((data.incomes || []).filter(upTo), (i) => i.amount) - sum((data.expenses || []).filter(upTo), (e) => e.amount)
+      + sum(tr.filter((t) => t.to === accountId), (t) => t.amount) - sum(tr.filter((t) => t.from === accountId), (t) => t.amount));
   }
+
+  /* ---------- Transferts entre comptes ----------
+     Un transfert débite un compte et crédite l'autre : l'argent change de compte, il n'est ni gagné ni dépensé.
+     Il n'entre donc jamais dans les revenus, les dépenses, le budget ni l'épargne ; seuls les soldes des comptes bougent.
+     transferFlows : entrées / sorties d'argent d'un ensemble de comptes (ids ; vide = tous) par transferts sur un mois.
+     Un transfert entre deux comptes de l'ensemble s'annule (ni entrée ni sortie). */
+  function transferFlows(data, ids, month, today) {
+    const all = !ids || !ids.length;
+    const set = new Set(ids || []);
+    const list = (data.transfers || []).filter((t) => (!month || monthOf(t.date) === month) && (!today || t.date <= today));
+    const isIn = (t) => !all && set.has(t.to) && !set.has(t.from);
+    const isOut = (t) => !all && set.has(t.from) && !set.has(t.to);
+    const transfersIn = round2(sum(list.filter(isIn), (t) => t.amount));
+    const transfersOut = round2(sum(list.filter(isOut), (t) => t.amount));
+    const internal = list.filter((t) => all || (set.has(t.from) && set.has(t.to)));
+    return { list: list.filter((t) => all || set.has(t.from) || set.has(t.to)), transfersIn, transfersOut,
+      net: round2(transfersIn - transfersOut), internal: round2(sum(internal, (t) => t.amount)) };
+  }
+  /* Vérifie un transfert avant de l'enregistrer. Renvoie un message d'erreur ou null. */
+  function validateTransfer(data, t) {
+    const ids = new Set((data.accounts || []).map((a) => a.id));
+    if (!ids.has(t.from) || !ids.has(t.to)) return 'Choisissez le compte à débiter et le compte à créditer.';
+    if (t.from === t.to) return 'Choisissez deux comptes différents.';
+    if (!(Number(t.amount) > 0)) return 'Le montant doit être positif.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(t.date || ''))) return 'Indiquez une date.';
+    return null;
+  }
+
   /* Vue des données limitée à certains comptes (ids). Sans sélection (null ou vide) : toutes les données.
-     Le salaire prévu n'est compté que si son compte de versement fait partie de la sélection. */
+     Le salaire prévu n'est compté que si son compte de versement fait partie de la sélection.
+     Les transferts gardés sont ceux qui touchent au moins un compte de la sélection. */
   function scopeData(data, ids) {
     if (!ids || !ids.length) return data;
     const set = new Set(ids);
@@ -327,6 +360,7 @@
       incomes: (data.incomes || []).filter(keep),
       expenses: (data.expenses || []).filter(keep),
       recurring: (data.recurring || []).filter(keep),
+      transfers: (data.transfers || []).filter((t) => set.has(t.from) || set.has(t.to)),
       profile: salaryIn ? data.profile : { ...data.profile, salary: { ...salary, amount: 0 } },
     };
   }
@@ -339,7 +373,7 @@
   const FC = {
     DEFAULT_CATEGORIES, PALETTE, FREQUENCIES, ALERT_WARN, round2, sum, toISODate, monthOf, addMonths, monthRange,
     daysInMonth, daysBetween, perMonth, monthlySalary, applyRecurring, pendingRecurring, budgetFor, statusFor,
-    goalSaved, goalStats, accountBalance, scopeData, salaryAllocation, splitSalary, recommendedPercents, monthSummary, forecast, history,
+    goalSaved, goalStats, accountBalance, transferFlows, validateTransfer, scopeData, salaryAllocation, splitSalary, recommendedPercents, monthSummary, forecast, history,
     compareMonths, fmtMoney,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = FC; else root.FC = FC;

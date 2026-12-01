@@ -102,7 +102,7 @@
       profile: { name: name || '', currency: 'EUR', salary: { amount: 0, frequency: 'mensuel', day: 1, accountId: DEFAULT_BANK.id } },
       accounts: [{ ...DEFAULT_BANK }],
       categories: FC.DEFAULT_CATEGORIES.map((c) => ({ ...c })),
-      incomes: [], expenses: [], recurring: [], budgets: {}, goals: [],
+      incomes: [], expenses: [], recurring: [], transfers: [], budgets: {}, goals: [],
     };
   }
   function save() { Store.set(dataKey(S.user), S.data); }
@@ -392,7 +392,16 @@
     if (added) setTimeout(() => toast(`${added} dépense(s) récurrente(s) ajoutée(s) automatiquement.`, 'info'), 300);
     S.route = S.data.onboarded ? (location.hash.slice(1) || 'tableau') : 'bienvenue';
     render();
+    setTimeout(runWidgetAction, 50);
   }
+  /* Bouton d'un widget (Transfert, Dépense, Revenu) : l'application Android pose FC_PENDING puis appelle FC_RUN. */
+  function runWidgetAction() {
+    const a = window.FC_PENDING;
+    if (!a || !S.user || !S.data || !S.data.onboarded) return;
+    window.FC_PENDING = null;
+    if (['add-transfer', 'add-expense', 'add-income'].includes(a) && actions[a]) actions[a]({});
+  }
+  window.FC_RUN = () => runWidgetAction();
   function migrate(d) {
     d.recurring = d.recurring || []; d.budgets = d.budgets || {}; d.goals = d.goals || [];
     d.incomes = d.incomes || []; d.expenses = d.expenses || []; d.categories = d.categories || FC.DEFAULT_CATEGORIES.map((c) => ({ ...c }));
@@ -400,11 +409,13 @@
     if (!Array.isArray(d.accounts) || !d.accounts.length) d.accounts = [{ ...DEFAULT_BANK }];
     const ids = new Set(d.accounts.map((a) => a.id)), first = d.accounts[0].id;
     for (const list of [d.incomes, d.expenses, d.recurring]) for (const x of list) if (!ids.has(x.accountId)) x.accountId = first;
+    // Transferts entre comptes : seulement entre deux comptes existants et différents.
+    d.transfers = (d.transfers || []).filter((t) => ids.has(t.from) && ids.has(t.to) && t.from !== t.to);
     d.profile.salary = d.profile.salary || { amount: 0, frequency: 'mensuel', day: 1 };
     if (!ids.has(d.profile.salary.accountId)) d.profile.salary.accountId = first;
     d.version = Math.max(d.version || 1, 2);
   }
-  function logout() { Session.clear(); S.user = null; S.data = null; S.sel = []; location.hash = ''; renderAuth('login'); }
+  function logout() { Session.clear(); S.user = null; S.data = null; S.sel = []; location.hash = ''; renderAuth('login'); pushWidgets(); }
 
   /* ================= Mise en page ================= */
   const NAV = [
@@ -459,6 +470,7 @@
           <header class="topbar"><h1>${title}</h1>${showMonth ? monthNav() : ''}
             <a href="#profil" class="avatar m-only" aria-label="Mon compte">${esc(initials())}</a>
             <div class="quick">
+              ${multiBank() ? '<button class="btn" data-action="add-transfer" title="Transférer de l\'argent entre deux comptes">⇄ Transfert</button>' : ''}
               <button class="btn" data-action="add-income">+ Revenu</button>
               <button class="btn primary" data-action="add-expense">+ Dépense</button>
             </div>
@@ -473,6 +485,46 @@
             : `<button class="tab-add" data-action="quick-add" aria-label="Ajouter une opération">+</button>`).join('')}
         </nav>
       </div>`;
+    pushWidgets();
+  }
+
+  /* ================= Widgets Android =================
+     Dans l'application Android, la page reçoit l'objet « FinanceCareAndroid ». À chaque affichage, on lui envoie
+     un petit résumé déjà mis en forme (soldes, budget, à venir) que les widgets de l'écran d'accueil affichent.
+     Ailleurs (navigateur, PC) cet objet n'existe pas : rien ne se passe. */
+  let lastWidgets = '';
+  function widgetSummary() {
+    const d = S.data, t = today(), m = FC.monthOf(t);
+    const accs = d.accounts.filter((a) => !a.archived);
+    const bal = accs.map((a) => ({ a, v: FC.accountBalance(d, a.id, t) }));
+    const s = FC.monthSummary(d, m, t);
+    const g = s.budget.global;
+    const dm = (x) => x.slice(8, 10) + '/' + x.slice(5, 7);
+    const upcoming = s.pending.slice().sort((x, y) => x.date.localeCompare(y.date)).slice(0, 3)
+      .map((p) => ({ t: dm(p.date) + ' · ' + (p.label || 'Dépense récurrente'), a: '−' + money(p.amount), k: 'r' }));
+    const name = (id) => bank(id).name;
+    const trs = (d.transfers || []).filter((x) => x.date <= t).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 2)
+      .map((x) => ({ t: dm(x.date) + ' · ⇄ ' + name(x.from) + ' → ' + name(x.to), a: money(x.amount), k: 't' }));
+    const cats = s.byCategory.filter((c) => c.budget).sort((x, y) => (y.spent / y.budget) - (x.spent / x.budget)).slice(0, 2)
+      .map((c) => ({ n: c.name, c: c.color, t: money(c.spent) + ' / ' + money(c.budget) }));
+    const round = (v) => { try { return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: d.profile.currency || 'EUR', maximumFractionDigits: 0 }).format(v); } catch (e) { return money(v); } };
+    return {
+      v: 1, user: S.user, updated: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+      total: round(FC.sum(bal, (x) => x.v)), nAccounts: accs.length + ' compte' + (accs.length > 1 ? 's' : ''),
+      accounts: bal.slice(0, 4).map((x) => ({ n: x.a.name, c: x.a.color, b: round(x.v) })),
+      budget: { has: !!g, title: 'Budget de ' + monthLabel(m).split(' ')[0].toLowerCase(), remaining: g ? money(s.budget.remaining) : '—',
+        of: g ? (s.budget.remaining >= 0 ? 'restants sur ' + money(g) : 'de dépassement sur ' + money(g)) : 'Aucun budget défini',
+        pct: g ? Math.max(0, Math.min(100, Math.round((s.totalExpenses / g) * 100))) : 0, status: s.budget.status, cats },
+      upcoming: upcoming.slice(0, Math.max(2, 4 - trs.length)).concat(trs).slice(0, 4),
+    };
+  }
+  function pushWidgets() {
+    const br = window.FinanceCareAndroid;
+    if (!br || !br.updateWidgets) return;
+    try {
+      const js = S.user && S.data && S.data.onboarded ? JSON.stringify(widgetSummary()) : JSON.stringify({ v: 1, empty: true });
+      if (js !== lastWidgets) { lastWidgets = js; br.updateWidgets(js); }
+    } catch (e) { /* les widgets ne doivent jamais bloquer l'application */ }
   }
 
   /* ================= Accueil / configuration (flux §4, étapes 1 à 4) ================= */
@@ -629,20 +681,32 @@
     return `<div class="hero-card">
       <div class="hero-top"><span>${esc(S.sel.length ? selectionLabel() : multiBank() ? 'Tous mes comptes' : bank(ids[0]).name)}</span><a href="#comptes">Gérer</a></div>
       <div class="hero-amount ${total < 0 ? 'neg' : ''}">${money(total)}</div>
-      <div class="hero-flows"><span>↓ Entrées <strong>${money(s.totalIncome)}</strong></span><span>↑ Sorties <strong>${money(s.totalExpenses)}</strong></span><span>Solde du mois <strong>${money(s.balance)}</strong></span></div>
+      <div class="hero-flows"><span>↓ Entrées <strong>${money(s.totalIncome)}</strong></span><span>↑ Sorties <strong>${money(s.totalExpenses)}</strong></span><span>Solde du mois <strong>${money(s.balance)}</strong></span>${heroTransfers(t)}</div>
       ${ids.length > 1 ? `<div class="hero-banks">${ids.map((id) => { const a = bank(id); return `<span><i style="background:${esc(a.color)}"></i>${esc(a.name)} <b>${money(FC.accountBalance(S.data, id, t))}</b></span>`; }).join('')}</div>` : ''}
     </div>`;
   }
-  /* Dernières opérations (revenus et dépenses mélangés), en liste simple. */
+  /* Transferts du mois pour les comptes sélectionnés (n'apparaît que si un ou plusieurs comptes sont choisis). */
+  function heroTransfers(t) {
+    if (!S.sel.length) return '';
+    const tf = FC.transferFlows(S.data, S.sel, S.month, t);
+    if (!tf.transfersIn && !tf.transfersOut) return '';
+    return `<span>⇄ Transferts <strong>${tf.transfersIn ? '+' + money(tf.transfersIn) : ''}${tf.transfersIn && tf.transfersOut ? ' / ' : ''}${tf.transfersOut ? '−' + money(tf.transfersOut) : ''}</strong></span>`;
+  }
+  /* Dernières opérations (revenus, dépenses et transferts mélangés), en liste simple. */
   function recentCard(d) {
+    const scoped = S.sel.length > 0, inSel = (id) => !scoped || S.sel.includes(id);
     const ops = d.incomes.map((i) => ({ ...i, sign: 1, label: i.label || 'Revenu', kind: 'income' }))
       .concat(d.expenses.map((e) => ({ ...e, sign: -1, label: e.label || cat(e.categoryId).name, kind: 'expense' })))
+      .concat((d.transfers || []).map((x) => ({ ...x, kind: 'transfer', label: x.label || 'Transfert',
+        sign: inSel(x.to) && !inSel(x.from) ? 1 : !inSel(x.to) && inSel(x.from) ? -1 : 0 })))
       .filter((x) => x.date <= today()).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 6);
+    const ic = (x) => x.kind === 'transfer' ? ['var(--transfer)', '⇄'] : x.sign > 0 ? ['var(--good)', '↓'] : [esc(cat(x.categoryId).color), '↑'];
+    const sub = (x) => x.kind === 'transfer' ? `${esc(bank(x.from).name)} → ${esc(bank(x.to).name)}` : multiBank() ? esc(bank(x.accountId).name) : '';
     return `<div class="card recent"><div class="card-head"><h2>Dernières opérations</h2><a href="#depenses" class="small">Tout voir</a></div>
-      ${ops.length ? `<ul class="ops">${ops.map((x) => `<li data-action="edit-${x.kind}" data-id="${esc(x.id)}">
-        <span class="op-ic" style="background:${x.sign > 0 ? 'var(--good)' : esc(cat(x.categoryId).color)}" aria-hidden="true">${x.sign > 0 ? '↓' : '↑'}</span>
-        <span class="op-main"><strong>${esc(x.label)}</strong><small>${dateFr(x.date)}${multiBank() ? ' · ' + esc(bank(x.accountId).name) : ''}</small></span>
-        <span class="op-amt ${x.sign > 0 ? 'pos' : ''}">${x.sign > 0 ? '+' : '−'}${money(x.amount)}</span></li>`).join('')}</ul>` : '<p class="empty">Aucune opération pour le moment.</p>'}
+      ${ops.length ? `<ul class="ops">${ops.map((x) => `<li data-action="edit-${x.kind}" data-id="${esc(x.id)}" class="${x.kind === 'transfer' ? 'is-transfer' : ''}">
+        <span class="op-ic" style="background:${ic(x)[0]}" aria-hidden="true">${ic(x)[1]}</span>
+        <span class="op-main"><strong>${esc(x.label)}</strong><small>${dateFr(x.date)}${sub(x) ? ' · ' + sub(x) : ''}</small></span>
+        <span class="op-amt ${x.sign > 0 ? 'pos' : x.sign === 0 ? 'transfer' : ''}">${x.sign > 0 ? '+' : x.sign < 0 ? '−' : ''}${money(x.amount)}</span></li>`).join('')}</ul>` : '<p class="empty">Aucune opération pour le moment.</p>'}
     </div>`;
   }
   function kpi(label, value, sub, cls = '') { return `<div class="kpi ${cls}"><span class="kpi-label">${label}</span><span class="kpi-value">${value}</span><span class="kpi-sub">${sub || ''}</span></div>`; }
@@ -1092,14 +1156,17 @@
       const bal = FC.accountBalance(d, a.id, t);
       const inM = FC.sum(d.incomes.filter((i) => i.accountId === a.id && FC.monthOf(i.date) === m && i.date <= t), (i) => i.amount);
       const outM = FC.sum(d.expenses.filter((e) => e.accountId === a.id && FC.monthOf(e.date) === m && e.date <= t), (e) => e.amount);
-      const nOps = d.incomes.filter((i) => i.accountId === a.id).length + d.expenses.filter((e) => e.accountId === a.id).length;
+      const tf = FC.transferFlows(d, [a.id], m, t);
+      const nOps = d.incomes.filter((i) => i.accountId === a.id).length + d.expenses.filter((e) => e.accountId === a.id).length + transfersOf(a.id).length;
       const isSal = d.profile.salary.accountId === a.id;
       return `<div class="card bank-card ${a.archived ? 'archived' : ''}" style="--c:${esc(a.color)}">
         <div class="row"><div><h3>${esc(a.name)}</h3><span class="tag">${esc(BANK_TYPES[a.type] || 'Autre')}</span>${isSal ? ' <span class="tag fixed">Reçoit le salaire</span>' : ''}${a.archived ? ' <span class="tag">Archivé</span>' : ''}</div>
           <strong class="bank-bal ${bal < 0 ? 'neg' : ''}">${money(bal)}</strong></div>
         <div class="row small muted bank-flows"><span>Ce mois : +${money(inM)} / −${money(outM)}</span><span>${nOps} opération(s)</span></div>
+        ${tf.transfersIn || tf.transfersOut ? `<div class="small bank-transfers">⇄ Transferts ce mois : ${[tf.transfersIn ? 'reçus +' + money(tf.transfersIn) : '', tf.transfersOut ? 'envoyés −' + money(tf.transfersOut) : ''].filter(Boolean).join(' · ')}</div>` : ''}
         <div class="actions left">
           ${a.archived ? '' : `<button class="btn small" data-action="only-bank" data-id="${esc(a.id)}">Voir uniquement ce compte</button>`}
+          ${a.archived || activeBanks().length < 2 ? '' : `<button class="btn small" data-action="transfer-from" data-id="${esc(a.id)}">⇄ Transférer</button>`}
           <button class="btn ghost small" data-action="edit-bank" data-id="${esc(a.id)}">Modifier</button>
           <button class="btn ghost small" data-action="archive-bank" data-id="${esc(a.id)}">${a.archived ? 'Réactiver' : 'Archiver'}</button>
           ${d.accounts.length > 1 ? `<button class="btn ghost small danger" data-action="del-bank" data-id="${esc(a.id)}">Supprimer</button>` : ''}
@@ -1110,8 +1177,54 @@
         ${kpi('Solde total', money(total), d.accounts.filter((a) => !a.archived).length + ' compte(s) actif(s)', total < 0 ? 'neg' : 'hero')}
       </div>
       <div class="card-head page-head"><h2>Mes comptes</h2><button class="btn primary" data-action="add-bank">+ Nouveau compte</button></div>
-      <p class="muted small">Le solde = solde de départ + revenus − dépenses enregistrés sur le compte jusqu'à aujourd'hui. En haut des pages Tableau de bord, Revenus, Dépenses, Budget et Historique, touchez un ou plusieurs comptes pour n'afficher que leurs chiffres.</p>
-      <div class="banks">${d.accounts.map(card).join('')}</div>`;
+      <p class="muted small">Le solde = solde de départ + revenus − dépenses ± transferts enregistrés sur le compte jusqu'à aujourd'hui. En haut des pages Tableau de bord, Revenus, Dépenses, Budget et Historique, touchez un ou plusieurs comptes pour n'afficher que leurs chiffres.</p>
+      <div class="banks">${d.accounts.map(card).join('')}</div>
+      ${transfersCard()}`;
+  }
+  /* ----- Transferts entre comptes : l'argent passe d'un compte à l'autre, sans compter comme revenu ni dépense ----- */
+  const transfersOf = (id) => (S.data.transfers || []).filter((x) => x.from === id || x.to === id);
+  function transfersCard() {
+    const all = S.filters.transfersAll;
+    const list = (S.data.transfers || []).filter((x) => all || FC.monthOf(x.date) >= FC.addMonths(FC.monthOf(today()), -2))
+      .sort((x, y) => y.date.localeCompare(x.date) || 0);
+    const route = (x) => { const f = bank(x.from), to = bank(x.to);
+      return `<span class="transfer-route"><span class="tag bank" style="--c:${esc(f.color)}">${esc(f.name)}</span><span class="arrow" aria-label="vers">→</span><span class="tag bank" style="--c:${esc(to.color)}">${esc(to.name)}</span></span>`; };
+    return `<div class="card transfers">
+      <div class="card-head"><h2>Transferts entre comptes</h2>
+        <div class="filters">
+          <div class="seg small"><label><input type="radio" name="trall" data-change="transfers-all" value="0" ${all ? '' : 'checked'}><span>3 derniers mois</span></label><label><input type="radio" name="trall" data-change="transfers-all" value="1" ${all ? 'checked' : ''}><span>Tout</span></label></div>
+          <button class="btn primary" data-action="add-transfer" ${multiBank() ? '' : 'disabled title="Créez d\'abord un deuxième compte"'}>⇄ Nouveau transfert</button>
+        </div></div>
+      <p class="muted small">Un transfert débite un compte et crédite l'autre. Il ne compte ni comme une dépense ni comme un revenu : vos statistiques, votre budget et votre épargne ne changent pas, seuls les soldes des comptes bougent.</p>
+      ${!multiBank() ? '<p class="empty">Ajoutez un deuxième compte pour pouvoir faire des transferts.</p>'
+        : list.length ? `<table class="tx list transfer-list"><thead><tr><th>Date</th><th>Libellé</th><th>De → vers</th><th class="num">Montant</th><th></th></tr></thead><tbody>
+        ${list.map((x) => `<tr class="${x.date > today() ? 'future' : ''}"><td>${dateFr(x.date)}</td><td>${esc(x.label || 'Transfert')}${x.date > today() ? ' <span class="tag">À venir</span>' : ''}</td><td>${route(x)}</td><td class="num">${money(x.amount)}</td>
+          <td class="row-actions"><button class="icon-btn" data-action="edit-transfer" data-id="${esc(x.id)}" aria-label="Modifier">✎</button><button class="icon-btn" data-action="del-transfer" data-id="${esc(x.id)}" aria-label="Supprimer">🗑</button></td></tr>`).join('')}
+        </tbody></table>` : '<p class="empty">Aucun transfert pour cette période.</p>'}
+    </div>`;
+  }
+  function transferForm(tr, preset) {
+    const act = activeBanks();
+    if (!tr && act.length < 2) { toast('Il faut au moins deux comptes actifs pour faire un transfert. Ajoutez un compte dans « Comptes bancaires ».', 'warning', 6000); return; }
+    const from = (preset && preset.from) || (S.sel.length === 1 ? S.sel[0] : defaultBankId());
+    const to = (preset && preset.to) || (act.find((a) => a.id !== from) || act[0]).id;
+    const v = tr || { date: today(), amount: '', label: '', from, to };
+    const opts = (keep) => bankOptions(keep).map((o) => ({ ...o, label: o.label + ' (' + money(FC.accountBalance(S.data, o.value, today())) + ')' }));
+    openModal(tr ? 'Modifier le transfert' : 'Transfert entre comptes', fields([
+      { name: 'from', label: 'Débiter le compte', type: 'select', options: opts(v.from) },
+      { name: 'to', label: 'Créditer le compte', type: 'select', options: opts(v.to) },
+      { name: 'amount', label: 'Montant', type: 'money', required: true },
+      { name: 'date', label: 'Date', type: 'date', required: true },
+      { name: 'label', label: 'Libellé', placeholder: 'ex. Mise de côté, part du loyer…', wide: true },
+    ], v) + '<p class="help">Le transfert ne compte ni comme une dépense ni comme un revenu.</p>', (o, form) => {
+      if (!requireFields(form, ['amount', 'date'])) return;
+      const rec = { date: o.date, amount: FC.round2(num(o.amount)), from: o.from, to: o.to, label: o.label.trim() };
+      const err = FC.validateTransfer(S.data, rec);
+      if (err) return toast(err, 'warning');
+      if (tr) Object.assign(tr, rec); else S.data.transfers.push({ id: uid(), ...rec });
+      save(); closeModal(); render();
+      toast(`${tr ? 'Transfert modifié' : 'Transfert enregistré'} : ${money(rec.amount)} de ${esc(bank(rec.from).name)} vers ${esc(bank(rec.to).name)}.`, 'good');
+    }, tr ? 'Enregistrer' : 'Transférer');
   }
   function bankForm(a) {
     const used = new Set(S.data.accounts.map((x) => x.color));
@@ -1142,10 +1255,11 @@
   }
   function deleteBankModal(a) {
     const d = S.data;
-    const nOps = d.incomes.filter((i) => i.accountId === a.id).length + d.expenses.filter((e) => e.accountId === a.id).length + d.recurring.filter((r) => r.accountId === a.id).length;
+    const nOps = d.incomes.filter((i) => i.accountId === a.id).length + d.expenses.filter((e) => e.accountId === a.id).length + d.recurring.filter((r) => r.accountId === a.id).length + transfersOf(a.id).length;
     const others = d.accounts.filter((x) => x.id !== a.id);
     openModal(`Supprimer « ${a.name} » ?`, nOps
-      ? `<p>Ce compte contient <strong>${nOps} opération(s)</strong> (revenus, dépenses, récurrentes). Que faut-il en faire ?</p>
+      ? `<p>Ce compte contient <strong>${nOps} opération(s)</strong> (revenus, dépenses, récurrentes, transferts). Que faut-il en faire ?</p>
+        <p class="help">Un transfert déplacé vers le compte qui était déjà à l'autre bout n'a plus de sens : il est supprimé.</p>
         ${fields([{ name: 'move', label: 'Opérations', type: 'radio', options: [{ value: 'move', label: 'Les déplacer' }, { value: 'delete', label: 'Les supprimer' }] },
           { name: 'to', label: 'Vers le compte', type: 'select', options: others.map((x) => ({ value: x.id, label: x.name })) }], { move: 'move', to: others[0].id })}
         <p class="help">Astuce : « Archiver » cache le compte sans rien supprimer.</p>`
@@ -1157,6 +1271,11 @@
         else d[k].forEach((x) => { if (x.accountId === a.id) x.accountId = to; });
       }
       if (o.move === 'delete') d.expenses.forEach((e) => { if (e.recurringId && !d.recurring.some((r) => r.id === e.recurringId)) delete e.recurringId; });
+      if (o.move === 'delete') d.transfers = d.transfers.filter((x) => x.from !== a.id && x.to !== a.id);
+      else {
+        d.transfers.forEach((x) => { if (x.from === a.id) x.from = to; if (x.to === a.id) x.to = to; });
+        d.transfers = d.transfers.filter((x) => x.from !== x.to);
+      }
       if (d.profile.salary.accountId === a.id) d.profile.salary.accountId = to;
       d.accounts = d.accounts.filter((x) => x.id !== a.id);
       setSel(S.sel.filter((id) => id !== a.id));
@@ -1279,6 +1398,7 @@
     openModal('Ajouter', `<div class="sheet-grid">
       <button type="button" class="sheet-btn" data-action="add-expense"><span class="op-ic" style="background:var(--critical)">↑</span>Dépense</button>
       <button type="button" class="sheet-btn" data-action="add-income"><span class="op-ic" style="background:var(--good)">↓</span>Revenu</button>
+      <button type="button" class="sheet-btn" data-action="add-transfer"><span class="op-ic" style="background:var(--transfer)">⇄</span>Transfert</button>
       <button type="button" class="sheet-btn" data-action="add-recurring"><span class="op-ic" style="background:var(--accent)">↻</span>Dépense récurrente</button>
       <button type="button" class="sheet-btn" data-action="add-bank"><span class="op-ic" style="background:#5b6b7f">▣</span>Compte bancaire</button>
     </div>`, null, '', { cancelLabel: 'Fermer' });
@@ -1311,7 +1431,7 @@
   function loadDemo() {
     const d = S.data, t = today(), cur = FC.monthOf(t);
     d.profile.salary = { amount: 2400, frequency: 'mensuel', day: 1 };
-    d.incomes = []; d.expenses = []; d.recurring = []; d.goals = []; d.budgets = {};
+    d.incomes = []; d.expenses = []; d.recurring = []; d.transfers = []; d.goals = []; d.budgets = {};
     d.accounts = [{ id: 'principal', name: 'Compte courant', type: 'courant', color: '#1b64be', initialBalance: 850, archived: false },
       { id: 'livret-a', name: 'Livret A', type: 'livret', color: '#00a37a', initialBalance: 3200, archived: false },
       { id: 'compte-joint', name: 'Compte joint', type: 'joint', color: '#e0702a', initialBalance: 420, archived: false }];
@@ -1329,7 +1449,8 @@
       const last = m === cur ? Number(t.slice(8, 10)) : FC.daysInMonth(m);
       d.incomes.push({ id: uid(), date: m + '-01', amount: 2400, type: 'salaire', label: 'Salaire', accountId: 'principal' });
       if (rnd() > 0.5 && last > 15) d.incomes.push({ id: uid(), date: m + '-15', amount: Math.round(100 + rnd() * 250), type: 'supplementaire', label: 'Mission freelance', accountId: 'principal' });
-      if (last > 2) d.incomes.push({ id: uid(), date: m + '-02', amount: 300, type: 'supplementaire', label: 'Participation commune', accountId: 'compte-joint' });
+      if (last > 2) d.transfers.push({ id: uid(), date: m + '-02', amount: 300, from: 'principal', to: 'compte-joint', label: 'Participation commune' });
+      if (last > 3) d.transfers.push({ id: uid(), date: m + '-03', amount: 150, from: 'principal', to: 'livret-a', label: 'Mise de côté' });
       goalV.contributions.push({ id: uid(), date: m + '-01', amount: 192, note: 'Épargne sur salaire' });
       goalU.contributions.push({ id: uid(), date: m + '-01', amount: 168, note: 'Épargne sur salaire' });
       const add = (day, amount, categoryId, label) => { if (day <= last) d.expenses.push({ id: uid(), date: m + '-' + String(day).padStart(2, '0'), amount: FC.round2(amount), categoryId, kind: 'variable', label, accountId: categoryId === 'alimentation' ? 'compte-joint' : 'principal' }); };
@@ -1358,6 +1479,10 @@
     'sel-bank': (ds) => { const cur = S.sel.slice(); const i = cur.indexOf(ds.id); if (i >= 0) cur.splice(i, 1); else cur.push(ds.id); setSel(cur); render(); },
     'only-bank': (ds) => { setSel([ds.id]); location.hash = 'tableau'; },
     'add-bank': () => { closeModal(); bankForm(); },
+    'add-transfer': () => { closeModal(); transferForm(); },
+    'transfer-from': (ds) => transferForm(null, { from: ds.id }),
+    'edit-transfer': (ds) => transferForm(find(S.data.transfers, ds.id)),
+    'del-transfer': (ds) => confirmModal('Supprimer ce transfert ? Les soldes des deux comptes seront recalculés.', () => { S.data.transfers = S.data.transfers.filter((x) => x.id !== ds.id); }),
     'edit-bank': (ds) => bankForm(find(S.data.accounts, ds.id)),
     'archive-bank': (ds) => {
       const a = find(S.data.accounts, ds.id);
@@ -1483,6 +1608,7 @@
     const k = el.dataset.change, F = S.filters;
     if (k === 'incomes-all') F.incomesAll = el.value === '1';
     else if (k === 'expenses-all') F.expensesAll = el.value === '1';
+    else if (k === 'transfers-all') F.transfersAll = el.value === '1';
     else if (k === 'exp-cat') F.expCat = el.value;
     else if (k === 'exp-kind') F.expKind = el.value;
     else if (k === 'cmp-a') F.cmpA = el.value;

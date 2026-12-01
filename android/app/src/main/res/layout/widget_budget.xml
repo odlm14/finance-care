@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" style="@style/W.Racine" android:id="@+id/racine">
+    <LinearLayout style="@style/W.Ligne" android:paddingTop="0dp">
+        <TextView style="@style/W.Logo" />
+        <TextView style="@style/W.Titre" android:id="@+id/titre" android:text="Budget du mois" />
+        <TextView style="@style/W.Heure" android:id="@+id/heure" />
+    </LinearLayout>
+    <LinearLayout style="@style/W.Ligne" android:gravity="bottom">
+        <TextView style="@style/W.Grand" android:id="@+id/reste" />
+        <TextView style="@style/W.Petit" android:id="@+id/sur" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_marginStart="8dp" android:gravity="end" android:paddingBottom="3dp" />
+    </LinearLayout>
+    <ProgressBar style="?android:attr/progressBarStyleHorizontal" android:id="@+id/barre_vert"
+        android:layout_width="match_parent" android:layout_height="8dp" android:layout_marginTop="8dp"
+        android:layout_marginBottom="6dp" android:max="100" android:progressDrawable="@drawable/barre_vert"
+        android:visibility="visible" />
+    <ProgressBar style="?android:attr/progressBarStyleHorizontal" android:id="@+id/barre_orange"
+        android:layout_width="match_parent" android:layout_height="8dp" android:layout_marginTop="8dp"
+        android:layout_marginBottom="6dp" android:max="100" android:progressDrawable="@drawable/barre_orange"
+        android:visibility="gone" />
+    <ProgressBar style="?android:attr/progressBarStyleHorizontal" android:id="@+id/barre_rouge"
+        android:layout_width="match_parent" android:layout_height="8dp" android:layout_marginTop="8dp"
+        android:layout_marginBottom="6dp" android:max="100" android:progressDrawable="@drawable/barre_rouge"
+        android:visibility="gone" />
+    <LinearLayout style="@style/W.Ligne" android:id="@+id/c1" android:visibility="gone">
+        <TextView style="@style/W.Point" android:id="@+id/cpoint1" />
+        <TextView style="@style/W.Nom" android:id="@+id/cnom1" />
+        <TextView style="@style/W.Montant" android:id="@+id/cval1" />
+    </LinearLayout>
+    <LinearLayout style="@style/W.Ligne" android:id="@+id/c2" android:visibility="gone">
+        <TextView style="@style/W.Point" android:id="@+id/cpoint2" />
+        <TextView style="@style/W.Nom" android:id="@+id/cnom2" />
+        <TextView style="@style/W.Montant" android:id="@+id/cval2" />
+    </LinearLayout>
+    <TextView style="@style/W.Vide" android:id="@+id/vide" />
+</LinearLayout>

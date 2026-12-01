@@ -14,6 +14,14 @@ et enregistre les **mêmes fichiers CSV** dans votre Dropbox (OneDrive reste pos
 - Dans ce dossier : `comptes.csv` et `utilisateurs/<nom>/*.csv`, exactement comme le dossier `donnees/` du PC
   (vérifié par les tests : fichiers identiques octet pour octet).
 
+## Nouveauté : transferts entre comptes
+
+- Bouton **⇄ Transfert** (bouton « + » sur téléphone, en haut sur ordinateur, ou « ⇄ Transférer » sur la carte d'un compte) :
+  choisissez le compte à débiter, le compte à créditer, le montant et la date.
+- Le transfert **ne compte ni comme une dépense ni comme un revenu** : budget, statistiques et épargne ne bougent pas,
+  seuls les soldes des deux comptes changent. Liste, modification et suppression dans « Comptes bancaires ».
+- Fichier `transferts.csv` (même format sur PC et téléphone). Les anciennes versions l'ignorent sans rien casser.
+
 ## Nouveautés (version 2)
 
 - **Plusieurs comptes bancaires** (courant, livret, compte joint…) : page « Comptes bancaires », et en haut des pages

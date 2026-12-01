@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" style="@style/W.Racine" android:id="@+id/racine">
+    <LinearLayout style="@style/W.Ligne" android:paddingTop="0dp">
+        <TextView style="@style/W.Logo" />
+        <TextView style="@style/W.Titre" android:text="Ajout rapide" />
+        <TextView style="@style/W.Heure" android:id="@+id/heure" />
+    </LinearLayout>
+    <TextView style="@style/W.Bouton" android:id="@+id/b_transfert" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="6dp"
+        android:background="@drawable/bouton_violet" android:text="⇄  Transfert" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:layout_marginTop="8dp" android:orientation="horizontal">
+        <TextView style="@style/W.Bouton" android:id="@+id/b_depense" android:layout_width="0dp" android:layout_weight="1"
+            android:background="@drawable/bouton_rouge" android:text="↑  Dépense" />
+        <TextView style="@style/W.Bouton" android:id="@+id/b_revenu" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_marginStart="8dp" android:background="@drawable/bouton_vert" android:text="↓  Revenu" />
+    </LinearLayout>
+</LinearLayout>
