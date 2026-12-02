@@ -404,3 +404,77 @@ summary { cursor: pointer; color: var(--accent); }
   .tx.list.transfer-list tr { grid-template-columns: 1fr auto; grid-template-areas: "label amount" "type actions" "date actions"; row-gap: .2rem; }
   .tx.list.transfer-list td:nth-child(3) { overflow: visible; }
 }
+
+/* Bouton « Supprimer » dans les fenêtres de modification : à gauche, séparé des autres */
+.modal footer .modal-del { margin-right: auto; color: var(--critical-ink); }
+
+/* Page Épargne sur téléphone : objectifs en blocs, colonnes en double masquées, boutons alignés */
+@media (max-width: 760px) {
+  .sav-head { flex-direction: column; align-items: flex-start; gap: .15rem; }
+  .sav-head .btn { padding-left: 0; padding-right: 0; }
+  .alloc-goals thead { display: none; }
+  .alloc-goals, .alloc-goals tbody { display: block; }
+  .alloc-goals tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem .6rem; align-items: center; padding: .75rem 0; border-bottom: 1px solid #f0f1f4; }
+  .alloc-goals td { border: 0; padding: 0; text-align: left; }
+  .alloc-goals td.num { text-align: left !important; }
+  .alloc-goals td.g-name { grid-column: 1 / span 2; font-weight: 600; }
+  .alloc-goals td.g-pct { grid-column: 3; justify-self: end; }
+  .alloc-goals .pct-input { width: 6.2rem; max-width: none; }
+  .alloc-goals .pct-input input { width: 100%; }
+  .alloc-goals td[data-l] { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .alloc-goals td[data-l]::before { content: attr(data-l); display: block; font-size: .74rem; font-weight: 400; color: var(--ink-2); }
+  form.monthly .per-sal { display: none; }
+  .alloc-sum { width: 100%; font-size: .88rem; }
+  .goal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+  .goal-actions .btn, .actions.left.goal-actions .btn { width: 100%; min-height: 2.6rem; }
+}
+
+/* Passage téléphone sur toute l'application : plus rien ne dépasse de l'écran */
+@media (max-width: 760px) {
+  /* Dépenses : filtres sur toute la largeur, lisibles en entier */
+  .card-head .filters select { flex: 1 1 100%; min-width: 0; }
+  .card-head .filters .seg { flex: 1 1 100%; display: flex; }
+  .card-head .filters .seg label { flex: 1; text-align: center; }
+  .card-head .filters > span { display: none; }
+  /* Dépenses récurrentes : une ligne = un bloc */
+  .tx.rec thead { display: none; }
+  .tx.rec, .tx.rec tbody { display: block; }
+  .tx.rec tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label amount" "cat day" "status actions"; gap: .25rem .6rem; align-items: center; padding: .65rem 0; border-bottom: 1px solid #f0f1f4; }
+  .tx.rec td { border: 0; padding: 0; }
+  .tx.rec td:nth-child(1) { grid-area: label; font-weight: 600; }
+  .tx.rec td:nth-child(2) { grid-area: cat; font-size: .85rem; }
+  .tx.rec td:nth-child(3) { grid-area: day; color: var(--ink-2); font-size: .85rem; text-align: right; }
+  .tx.rec td:nth-child(4) { grid-area: amount; font-weight: 650; }
+  .tx.rec td:nth-child(5) { grid-area: status; }
+  .tx.rec td:nth-child(5) .btn { padding-left: 0; }
+  .tx.rec td:nth-child(6) { grid-area: actions; }
+  /* Historique : un mois = un bloc avec ses chiffres */
+  .tx.months thead { display: none; }
+  .tx.months, .tx.months tbody { display: block; }
+  .tx.months tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem .6rem; padding: .7rem 0; border-bottom: 1px solid #f0f1f4; }
+  .tx.months td { border: 0; padding: 0; }
+  .tx.months td:first-child { grid-column: 1 / -1; font-weight: 600; }
+  .tx.months td.num { text-align: left !important; font-variant-numeric: tabular-nums; font-weight: 600; font-size: .9rem; }
+  .tx.months td[data-l]::before { content: attr(data-l); display: block; font-size: .74rem; font-weight: 400; color: var(--ink-2); }
+  /* Historique : comparaison de deux mois */
+  .tx.cmp thead { display: none; }
+  .tx.cmp, .tx.cmp tbody { display: block; }
+  .tx.cmp tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "label label" "a b" "delta delta"; gap: .2rem .6rem; padding: .6rem 0; border-bottom: 1px solid #f0f1f4; }
+  .tx.cmp td { border: 0; padding: 0; }
+  .tx.cmp td:nth-child(1) { grid-area: label; font-weight: 600; }
+  .tx.cmp td:nth-child(2) { grid-area: a; text-align: left !important; }
+  .tx.cmp td:nth-child(3) { grid-area: b; text-align: left !important; }
+  .tx.cmp td:nth-child(4) { grid-area: delta; text-align: left !important; font-size: .85rem; }
+  .tx.cmp td:nth-child(2)::before { content: var(--la); display: block; font-size: .74rem; color: var(--ink-2); font-weight: 400; }
+  .tx.cmp td:nth-child(3)::before { content: var(--lb); display: block; font-size: .74rem; color: var(--ink-2); font-weight: 400; }
+  .tx.cmp tr.group { display: block; background: #f7f8fa; padding: .45rem .5rem; border-radius: 8px; margin-top: .5rem; border: 0; }
+  .tx.cmp tr.group td { background: none; }
+  /* Paramètres : liste des catégories */
+  .cat-list li { gap: .5rem; }
+  .cat-list li > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cat-list li > span:nth-child(3) { white-space: nowrap; font-size: .78rem; }
+  .cat-list .row-actions { width: auto; flex: none; }
+  /* Fenêtres : espace entre le premier champ et la grille de champs qui suit */
+  .modal-body .grid-form { margin-top: .8rem; }
+  .cat-list .icon-btn { padding: .25rem .3rem; }
+}

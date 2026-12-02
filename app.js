@@ -115,7 +115,15 @@
   function loadSel() {
     const ids = new Set(S.data.accounts.map((a) => a.id));
     const v = Store.get(selKey());
-    S.sel = Array.isArray(v) ? v.filter((id) => ids.has(id)) : [];
+    // À chaque ouverture, la vue de départ est le compte courant (pas les comptes secondaires).
+    // « Tous » ou un autre compte reste disponible d'un geste pendant l'utilisation.
+    const main = multiBank() ? mainBankId() : '';
+    S.sel = main ? [main] : Array.isArray(v) ? v.filter((id) => ids.has(id)) : [];
+  }
+  function mainBankId() {
+    const act = activeBanks(), sal = S.data.profile.salary.accountId;
+    const a = act.find((x) => x.id === sal && x.type === 'courant') || act.find((x) => x.type === 'courant') || act.find((x) => x.id === sal);
+    return a ? a.id : '';
   }
   function setSel(ids) {
     const all = S.data.accounts.map((a) => a.id);
@@ -275,6 +283,7 @@
           <header><h2 id="modal-title">${esc(title)}</h2><button type="button" class="icon-btn" data-action="close-modal" aria-label="Fermer">✕</button></header>
           <div class="modal-body">${bodyHtml}</div>
           <footer>
+            ${opts.del ? `<button type="button" class="btn ghost danger modal-del" data-action="${opts.del.action}" data-id="${esc(opts.del.id)}">Supprimer</button>` : ''}
             <button type="button" class="btn ghost" data-action="close-modal">${opts.cancelLabel || 'Annuler'}</button>
             ${onSubmit ? `<button type="submit" class="btn primary">${esc(submitLabel)}</button>` : ''}
           </footer>
@@ -621,7 +630,6 @@
     const alerts = s.alerts.length ? `<div class="alerts">${s.alerts.map((al) => `<div class="alert ${al.level === 'over' ? 'critical' : 'warning'}"><span aria-hidden="true">${al.level === 'over' ? '✕' : '⚠'}</span><strong>${al.level === 'over' ? 'Dépassement' : 'Attention'}</strong> ${esc(al.text)}</div>`).join('')}</div>` : '';
 
     const kpis = `<div class="kpis">
-      ${kpi('Solde disponible du mois', money(s.balance), 'Revenus − dépenses − épargne', s.balance < 0 ? 'neg' : 'hero')}
       ${kpi('Revenus', money(s.totalIncome), `${s.incomes.length} entrée(s)`)}
       ${kpi('Dépenses', money(s.totalExpenses), `Fixes ${money(s.fixed)} · variables ${money(s.variable)}`)}
       ${kpi('Épargne du mois', money(s.savings), `Épargne totale : ${money(totalSaved)}`)}
@@ -787,21 +795,21 @@
       if (inc) Object.assign(inc, rec); else S.data.incomes.push({ id: uid(), ...rec });
       save(); closeModal(); S.month = FC.monthOf(rec.date); render();
       toast(inc ? 'Revenu modifié.' : 'Revenu enregistré.', 'good');
-      if (!inc && o.split && rec.type === 'salaire') splitSalaryModal(rec.amount, rec.date);
-    });
+      if (!inc && o.split && rec.type === 'salaire') splitSalaryModal(rec.amount, rec.date, rec.accountId);
+    }, 'Enregistrer', inc ? { del: { action: 'del-income', id: inc.id } } : {});
   }
-  function splitSalaryModal(amount, date) {
+  function splitSalaryModal(amount, date, fromId) {
     const parts = FC.splitSalary(S.data, amount);
     if (!parts.length) return;
     openModal("Répartir l'épargne de ce salaire",
       `<p class="muted">Selon vos pourcentages, voici les montants à mettre de côté sur ce salaire de <strong>${money(amount)}</strong>. Vous pouvez les ajuster.</p>
       <div class="grid-form">${parts.map((p) => field({ name: 'g_' + p.goalId, label: p.name, type: 'money' }, p.amount)).join('')}</div>
-      <p class="help">Total : ${money(FC.sum(parts, (p) => p.amount))}</p>`,
+      <p class="help">Total : ${money(FC.sum(parts, (p) => p.amount))}. Chaque montant est transféré de « ${esc(bank(fromId || defaultBankId()).name)} » vers le compte de l'objectif.</p>`,
       (o) => {
         let total = 0;
         for (const p of parts) {
           const v = FC.round2(num(o['g_' + p.goalId]));
-          if (v > 0) { addContribution(p.goalId, v, date, 'Épargne sur salaire'); total += v; }
+          if (v > 0) { addContribution(p.goalId, v, date, 'Épargne sur salaire', fromId || defaultBankId()); total += v; }
         }
         save(); closeModal(); render();
         toast(`${money(total)} versés vers vos objectifs d'épargne.`, 'good');
@@ -862,7 +870,7 @@
       save(); closeModal(); S.month = FC.monthOf(rec.date); render();
       toast(exp ? 'Dépense modifiée.' : 'Dépense enregistrée.', 'good');
       budgetToast(before, FC.monthSummary(V(), S.month, today()), rec.categoryId);
-    });
+    }, 'Enregistrer', exp ? { del: { action: 'del-expense', id: exp.id } } : {});
   }
   /* Après chaque dépense : budget restant + alerte si proche de la limite ou dépassé */
   function budgetToast(before, after, catId) {
@@ -946,14 +954,14 @@
     const rec = FC.recommendedPercents(d, t);
     const sal = d.profile.salary;
     return `<div class="card">
-        <div class="card-head"><h2>Calcul de l'épargne par salaire</h2><button class="btn ghost small" data-action="edit-salary">Modifier le salaire</button></div>
+        <div class="card-head sav-head"><h2>Calcul de l'épargne par salaire</h2><button class="btn ghost small" data-action="edit-salary">Modifier le salaire</button></div>
         <p class="muted">Salaire : <strong>${money(sal.amount || 0)}</strong> · ${FC.FREQUENCIES[sal.frequency].label.toLowerCase()} → <strong>${money(a.salary)}</strong> par mois.</p>
-        ${a.salary ? `<form data-form="percents" novalidate>
-          <table class="tx alloc"><thead><tr><th>Objectif</th><th>% du salaire</th><th class="num">Par salaire</th><th class="num">Par mois</th><th class="num">Recommandé</th></tr></thead><tbody>
-          ${goals.map((g) => { const p = a.perGoal.find((x) => x.id === g.id); return `<tr><td>${esc(g.name)}</td>
-            <td><div class="pct-input"><input type="number" name="p_${g.id}" min="0" max="100" step="0.1" value="${Number(g.percent) || 0}" data-change="pct-live"><span>%</span></div></td>
-            <td class="num" data-per-salary="${g.id}">${money(p.perSalary)}</td><td class="num" data-per-month="${g.id}">${money(p.monthly)}</td>
-            <td class="num">${rec[g.id] !== undefined && g.deadline ? pct(rec[g.id], 1) : '<span class="muted">—</span>'}</td></tr>`; }).join('')}
+        ${a.salary ? `<form data-form="percents" class="${FC.perMonth(a.frequency) === 1 ? 'monthly' : ''}" novalidate>
+          <table class="tx alloc alloc-goals"><thead><tr><th>Objectif</th><th>% du salaire</th><th class="num per-sal">Par salaire</th><th class="num">Par mois</th><th class="num">Recommandé</th></tr></thead><tbody>
+          ${goals.map((g) => { const p = a.perGoal.find((x) => x.id === g.id); return `<tr><td class="g-name">${esc(g.name)}</td>
+            <td class="g-pct"><div class="pct-input"><input type="number" name="p_${g.id}" min="0" max="100" step="0.1" value="${Number(g.percent) || 0}" data-change="pct-live" aria-label="% du salaire pour ${esc(g.name)}"><span>%</span></div></td>
+            <td class="num per-sal" data-l="Par salaire" data-per-salary="${g.id}">${money(p.perSalary)}</td><td class="num" data-l="Par mois" data-per-month="${g.id}">${money(p.monthly)}</td>
+            <td class="num" data-l="Conseillé">${rec[g.id] !== undefined && g.deadline ? pct(rec[g.id], 1) : '<span class="muted">—</span>'}</td></tr>`; }).join('')}
           </tbody></table>
           ${goals.length ? '' : '<p class="empty">Créez un objectif pour lui attribuer un pourcentage.</p>'}
           <div id="alloc-summary">${allocationTable(a)}</div>
@@ -967,11 +975,11 @@
     if (!a.salary) return '<p class="empty">Aucun salaire renseigné.</p>';
     const perSal = (v) => money(v / FC.perMonth(a.frequency));
     return `<table class="mini alloc-sum">
-      <thead><tr><th></th><th class="num">%</th><th class="num">Par salaire</th><th class="num">Par mois</th></tr></thead>
-      <tr><td><span class="sw" style="background:${FC.PALETTE[0]}"></span>Dépenses (budget)</td><td class="num">${pct(a.expensesPercent, 1)}</td><td class="num">${perSal(a.expenses)}</td><td class="num">${money(a.expenses)}</td></tr>
-      <tr><td><span class="sw" style="background:${FC.PALETTE[1]}"></span>Épargne (objectifs)</td><td class="num">${pct(a.savingsPercent, 1)}</td><td class="num">${perSal(a.savings)}</td><td class="num">${money(a.savings)}</td></tr>
-      <tr class="${a.overAllocated ? 'neg' : ''}"><td><span class="sw" style="background:${FC.PALETTE[2]}"></span>Argent disponible</td><td class="num">${pct(a.availablePercent, 1)}</td><td class="num">${perSal(a.available)}</td><td class="num">${money(a.available)}</td></tr>
-      <tr class="total"><td>Salaire</td><td class="num">100 %</td><td class="num">${perSal(a.salary)}</td><td class="num">${money(a.salary)}</td></tr>
+      <thead><tr><th></th><th class="num">%</th><th class="num per-sal">Par salaire</th><th class="num">Par mois</th></tr></thead>
+      <tr><td><span class="sw" style="background:${FC.PALETTE[0]}"></span>Dépenses (budget)</td><td class="num">${pct(a.expensesPercent, 1)}</td><td class="num per-sal">${perSal(a.expenses)}</td><td class="num">${money(a.expenses)}</td></tr>
+      <tr><td><span class="sw" style="background:${FC.PALETTE[1]}"></span>Épargne (objectifs)</td><td class="num">${pct(a.savingsPercent, 1)}</td><td class="num per-sal">${perSal(a.savings)}</td><td class="num">${money(a.savings)}</td></tr>
+      <tr class="${a.overAllocated ? 'neg' : ''}"><td><span class="sw" style="background:${FC.PALETTE[2]}"></span>Argent disponible</td><td class="num">${pct(a.availablePercent, 1)}</td><td class="num per-sal">${perSal(a.available)}</td><td class="num">${money(a.available)}</td></tr>
+      <tr class="total"><td>Salaire</td><td class="num">100 %</td><td class="num per-sal">${perSal(a.salary)}</td><td class="num">${money(a.salary)}</td></tr>
     </table>${a.overAllocated ? `<div class="alert critical"><span aria-hidden="true">✕</span><strong>Attention</strong> Le budget et l'épargne dépassent votre salaire de ${money(-a.available)}. Réduisez un pourcentage ou votre budget.</div>` : ''}`;
   }
   function goalCard(g, t) {
@@ -987,9 +995,9 @@
         <div><dt>Par salaire nécessaire</dt><dd>${st.perSalaryNeeded === null ? '—' : money(st.perSalaryNeeded)}</dd></div>
         <div><dt>% du salaire conseillé</dt><dd>${st.recommendedPercent === null ? '—' : pct(st.recommendedPercent, 1)}</dd></div>
         <div><dt>% du salaire actuel</dt><dd>${pct(Number(g.percent) || 0, 1)} <small class="muted">(${money(st.plannedPerSalary)}/salaire)</small></dd></div>
-        <div><dt>Temps restant</dt><dd>${st.daysLeft === null ? '—' : st.daysLeft < 0 ? 'Échu' : st.monthsLeft >= 1 ? Math.round(st.monthsLeft * 10) / 10 + ' mois' : st.daysLeft + ' jours'}</dd></div>
+        <div><dt>Temps restant</dt><dd>${st.daysLeft === null ? '—' : st.daysLeft < 0 ? 'Échu' : st.monthsLeft >= 1 ? String(Math.round(st.monthsLeft * 10) / 10).replace('.', ',') + ' mois' : st.daysLeft + ' jours'}</dd></div>
       </dl>
-      <div class="actions left">
+      <div class="actions left goal-actions">
         <button class="btn primary small" data-action="add-contrib" data-id="${g.id}">+ Versement</button>
         <button class="btn small" data-action="withdraw" data-id="${g.id}">Retrait</button>
         <button class="btn ghost small" data-action="edit-goal" data-id="${g.id}">Modifier</button>
@@ -1005,18 +1013,26 @@
       { name: 'type', label: 'Projet', type: 'select', options: Object.entries(GOAL_TYPES).map(([value, label]) => ({ value, label })) },
       { name: 'target', label: 'Montant cible', type: 'money', required: true },
       { name: 'deadline', label: 'Date limite', type: 'date', min: today() },
-      ...(g ? [] : [{ name: 'initial', label: 'Montant déjà épargné', type: 'money' }]),
+      ...(g ? [] : [{ name: 'initial', label: 'Montant déjà épargné', type: 'money' },
+        { name: 'initialFrom', label: 'Cet argent vient de', type: 'select', options: [{ value: '', label: 'Nulle part : il est déjà de côté' }].concat(bankOptions()) }]),
       { name: 'percent', label: '% du salaire à y consacrer', type: 'number', min: 0, max: 100, step: 0.1, help: 'Laissez vide pour utiliser le pourcentage recommandé.' },
     ], v), (o, form) => {
       if (!requireFields(form, ['name', 'target'])) return;
       const rec = { name: o.name.trim(), type: o.type, target: FC.round2(num(o.target)), deadline: o.deadline || '' };
       if (rec.target <= 0) return toast('Le montant cible doit être positif.', 'warning');
       let goal = g;
-      if (g) Object.assign(g, rec);
-      else {
+      if (g) {
+        const ga = g.accountId && S.data.accounts.find((a) => a.id === g.accountId);
+        if (ga && ga.name === goalAccountName(g.name)) ga.name = goalAccountName(rec.name);
+        Object.assign(g, rec);
+      } else {
         goal = { id: uid(), createdAt: today(), contributions: [], percent: 0, ...rec };
         S.data.goals.push(goal);
-        if (num(o.initial) > 0) addContribution(goal.id, FC.round2(num(o.initial)), today(), 'Épargne initiale');
+        const init = FC.round2(num(o.initial));
+        if (init > 0) {
+          if (o.initialFrom) addContribution(goal.id, init, today(), 'Épargne initiale', o.initialFrom);
+          else { addContribution(goal.id, init, today(), 'Épargne initiale'); const ga = goalAccount(goal); ga.initialBalance = FC.round2((Number(ga.initialBalance) || 0) + init); }
+        }
       }
       if (String(o.percent).trim() !== '') goal.percent = Math.max(0, Math.min(100, num(o.percent)));
       else if (!g) { const st = FC.goalStats(goal, today(), S.data); goal.percent = st.recommendedPercent !== null ? Math.ceil(st.recommendedPercent * 10) / 10 : 0; }
@@ -1024,26 +1040,64 @@
       toast(g ? 'Objectif modifié.' : `Objectif créé : ${pct(goal.percent, 1)} de votre salaire y sera consacré.`, 'good');
     });
   }
-  function addContribution(goalId, amount, date, note) {
+  /* Chaque objectif a son compte bancaire dédié, créé au premier versement ou retrait.
+     Un versement = un transfert du compte choisi vers ce compte ; un retrait = l'inverse. */
+  const goalAccountName = (name) => 'Objectif ' + name;
+  function goalAccount(g) {
+    let a = g.accountId && S.data.accounts.find((x) => x.id === g.accountId);
+    if (!a) {
+      const used = new Set(S.data.accounts.map((x) => x.color));
+      a = { id: uid(), name: goalAccountName(g.name), type: 'epargne', color: BANK_COLORS.find((c) => !used.has(c)) || BANK_COLORS[3], initialBalance: 0, archived: false };
+      S.data.accounts.push(a); g.accountId = a.id;
+      setTimeout(() => toast(`Compte « ${esc(a.name)} » créé pour cet objectif.`, 'good', 5000), 400);
+    } else if (a.archived) a.archived = false;
+    return a;
+  }
+  function linkedContribution(transferId) {
+    for (const g of S.data.goals) for (const c of g.contributions || []) if (transferId && c.transferId === transferId) return { g, c };
+    return null;
+  }
+  function addContribution(goalId, amount, date, note, otherAccountId) {
     const g = S.data.goals.find((x) => x.id === goalId);
     if (!g) return;
     const wasReached = FC.goalSaved(g) >= g.target;
     g.contributions = g.contributions || [];
-    g.contributions.push({ id: uid(), date, amount: FC.round2(amount), note: note || '' });
+    const c = { id: uid(), date, amount: FC.round2(amount), note: note || '' };
+    if (otherAccountId) {
+      const ga = goalAccount(g);
+      if (otherAccountId !== ga.id) {
+        const tr = { id: uid(), date, amount: Math.abs(c.amount), from: c.amount > 0 ? otherAccountId : ga.id, to: c.amount > 0 ? ga.id : otherAccountId, label: (c.amount > 0 ? 'Versement' : 'Retrait') + ' · ' + g.name };
+        S.data.transfers.push(tr); c.transferId = tr.id;
+      }
+    }
+    g.contributions.push(c);
     if (!wasReached && FC.goalSaved(g) >= g.target) setTimeout(() => toast(`★ Bravo ! Objectif « ${esc(g.name)} » atteint.`, 'good', 6000), 200);
   }
   function contribForm(g, withdraw) {
     const st = FC.goalStats(g, today(), S.data);
     openModal(withdraw ? `Retrait — ${g.name}` : `Versement — ${g.name}`, fields([
       { name: 'amount', label: 'Montant', type: 'money', required: true, help: withdraw ? `Disponible : ${money(st.saved)}` : `Suggestion : ${st.perSalaryNeeded ? money(st.perSalaryNeeded) + ' par salaire' : '—'}` },
+      { name: 'from', label: withdraw ? "Remettre l'argent sur le compte" : "L'argent vient du compte", type: 'select', options: bankOptions().filter((x) => x.value !== g.accountId).map((x) => ({ ...x, label: x.label + ' (' + money(FC.accountBalance(S.data, x.value, today())) + ')' })),
+        help: g.accountId ? `Compte de l'objectif : ${esc(bank(g.accountId).name)}` : "Un compte dédié à cet objectif sera créé automatiquement." },
+      ...(!g.accountId && st.saved > 0 ? [{ name: 'legacyFrom', label: `Les ${money(st.saved)} déjà épargnés pour cet objectif sont sur`, type: 'select',
+        options: [{ value: '', label: 'Ne pas les déplacer' }].concat(bankOptions()), help: 'Choisissez un compte pour les transférer vers le nouveau compte de l\'objectif.' }] : []),
       { name: 'date', label: 'Date', type: 'date', required: true },
       { name: 'note', label: 'Note' },
-    ], { date: today(), amount: !withdraw && st.plannedPerSalary ? st.plannedPerSalary : '' }), (o, form) => {
+    ], { date: today(), from: S.data.profile.salary.accountId && S.data.profile.salary.accountId !== g.accountId ? S.data.profile.salary.accountId : '', amount: !withdraw && st.plannedPerSalary ? st.plannedPerSalary : '' }), (o, form) => {
       if (!requireFields(form, ['amount', 'date'])) return;
       let amt = FC.round2(num(o.amount));
       if (amt <= 0) return toast('Le montant doit être positif.', 'warning');
-      if (withdraw) { if (amt > st.saved) return toast('Le retrait dépasse le montant épargné.', 'warning'); amt = -amt; }
-      addContribution(g.id, amt, o.date, o.note.trim() || (withdraw ? 'Retrait' : 'Versement'));
+      const onAccount = (g.accountId && S.data.accounts.some((a) => a.id === g.accountId) ? FC.accountBalance(S.data, g.accountId) : 0) + (o.legacyFrom ? st.saved : 0);
+      if (withdraw) {
+        if (amt > st.saved) return toast('Le retrait dépasse le montant épargné.', 'warning');
+        if (amt > onAccount) return toast(`Le compte de l'objectif ne contient que ${money(Math.max(0, onAccount))}.`, 'warning');
+        amt = -amt;
+      }
+      if (o.legacyFrom) { // épargne déjà constituée : transférée une seule fois vers le nouveau compte dédié
+        const ga = goalAccount(g);
+        if (o.legacyFrom !== ga.id) S.data.transfers.push({ id: uid(), date: o.date, amount: FC.round2(st.saved), from: o.legacyFrom, to: ga.id, label: 'Épargne déjà constituée · ' + g.name });
+      }
+      addContribution(g.id, amt, o.date, o.note.trim() || (withdraw ? 'Retrait' : 'Versement'), o.from || defaultBankId());
       save(); closeModal(); render();
       toast(withdraw ? 'Retrait enregistré.' : 'Versement enregistré.', 'good');
     });
@@ -1097,15 +1151,15 @@
         <h2>Évolution mois par mois</h2>
         ${groupedBars(shown.map((r) => ({ label: shortMonth(r.month), tipLabel: monthLabel(r.month), values: [r.income, r.expenses, r.savings] })),
           [{ name: 'Revenus', color: FC.PALETTE[0] }, { name: 'Dépenses', color: FC.PALETTE[1] }, { name: 'Épargne', color: FC.PALETTE[2] }], { aria: 'Revenus, dépenses et épargne par mois' })}
-        <table class="tx"><thead><tr><th>Mois</th><th class="num">Revenus</th><th class="num">Dépenses</th><th class="num">Épargne</th><th class="num">Solde</th><th class="num">Budget</th></tr></thead><tbody>
-          ${[...shown].reverse().map((r) => `<tr><td><a href="#historique" data-action="goto-month" data-month="${r.month}">${monthLabel(r.month)}</a></td><td class="num">${money(r.income)}</td><td class="num">${money(r.expenses)}</td><td class="num">${money(r.savings)}</td><td class="num ${r.balance < 0 ? 'neg' : ''}">${money(r.balance)}</td><td class="num">${r.budget ? money(r.budget) : '—'}</td></tr>`).join('')}
+        <table class="tx months"><thead><tr><th>Mois</th><th class="num">Revenus</th><th class="num">Dépenses</th><th class="num">Épargne</th><th class="num">Solde</th><th class="num">Budget</th></tr></thead><tbody>
+          ${[...shown].reverse().map((r) => `<tr><td><a href="#historique" data-action="goto-month" data-month="${r.month}">${monthLabel(r.month)}</a></td><td class="num" data-l="Revenus">${money(r.income)}</td><td class="num" data-l="Dépenses">${money(r.expenses)}</td><td class="num" data-l="Épargne">${money(r.savings)}</td><td class="num ${r.balance < 0 ? 'neg' : ''}" data-l="Solde">${money(r.balance)}</td><td class="num" data-l="Budget">${r.budget ? money(r.budget) : '—'}</td></tr>`).join('')}
         </tbody></table>
       </div>
       <div class="card">
         <div class="card-head"><h2>Comparer deux mois</h2>
           <div class="filters"><select data-change="cmp-a" aria-label="Premier mois">${monthOpts(cmpA)}</select><span>→</span><select data-change="cmp-b" aria-label="Second mois">${monthOpts(cmpB)}</select></div>
         </div>
-        <table class="tx"><thead><tr><th></th><th class="num">${monthLabel(cmpA)}</th><th class="num">${monthLabel(cmpB)}</th><th class="num">Évolution</th></tr></thead><tbody>
+        <table class="tx cmp" style="--la:'${shortMonth(cmpA)}';--lb:'${shortMonth(cmpB)}'"><thead><tr><th></th><th class="num">${monthLabel(cmpA)}</th><th class="num">${monthLabel(cmpB)}</th><th class="num">Évolution</th></tr></thead><tbody>
           <tr><td>Revenus</td><td class="num">${money(cmp.income.a)}</td><td class="num">${money(cmp.income.b)}</td><td class="num">${deltaCell(cmp.income)}</td></tr>
           <tr><td>Dépenses</td><td class="num">${money(cmp.expenses.a)}</td><td class="num">${money(cmp.expenses.b)}</td><td class="num">${deltaCell(cmp.expenses, true)}</td></tr>
           <tr><td>Épargne</td><td class="num">${money(cmp.savings.a)}</td><td class="num">${money(cmp.savings.b)}</td><td class="num">${deltaCell(cmp.savings)}</td></tr>
@@ -1221,10 +1275,14 @@
       const rec = { date: o.date, amount: FC.round2(num(o.amount)), from: o.from, to: o.to, label: o.label.trim() };
       const err = FC.validateTransfer(S.data, rec);
       if (err) return toast(err, 'warning');
-      if (tr) Object.assign(tr, rec); else S.data.transfers.push({ id: uid(), ...rec });
+      if (tr) {
+        Object.assign(tr, rec);
+        const l = linkedContribution(tr.id); // transfert d'un versement d'objectif : le versement suit
+        if (l) { l.c.amount = l.c.amount < 0 ? -rec.amount : rec.amount; l.c.date = rec.date; }
+      } else S.data.transfers.push({ id: uid(), ...rec });
       save(); closeModal(); render();
       toast(`${tr ? 'Transfert modifié' : 'Transfert enregistré'} : ${money(rec.amount)} de ${esc(bank(rec.from).name)} vers ${esc(bank(rec.to).name)}.`, 'good');
-    }, tr ? 'Enregistrer' : 'Transférer');
+    }, tr ? 'Enregistrer' : 'Transférer', tr ? { del: { action: 'del-transfer', id: tr.id } } : {});
   }
   function bankForm(a) {
     const used = new Set(S.data.accounts.map((x) => x.color));
@@ -1482,7 +1540,10 @@
     'add-transfer': () => { closeModal(); transferForm(); },
     'transfer-from': (ds) => transferForm(null, { from: ds.id }),
     'edit-transfer': (ds) => transferForm(find(S.data.transfers, ds.id)),
-    'del-transfer': (ds) => confirmModal('Supprimer ce transfert ? Les soldes des deux comptes seront recalculés.', () => { S.data.transfers = S.data.transfers.filter((x) => x.id !== ds.id); }),
+    'del-transfer': (ds) => { const l = linkedContribution(ds.id); confirmModal(l ? `Supprimer ce transfert ? Il correspond à un ${l.c.amount < 0 ? 'retrait' : 'versement'} de l'objectif « ${l.g.name} », qui sera supprimé aussi.` : 'Supprimer ce transfert ? Les soldes des deux comptes seront recalculés.', () => {
+      S.data.transfers = S.data.transfers.filter((x) => x.id !== ds.id);
+      if (l) l.g.contributions = l.g.contributions.filter((c) => c.id !== l.c.id);
+    }); },
     'edit-bank': (ds) => bankForm(find(S.data.accounts, ds.id)),
     'archive-bank': (ds) => {
       const a = find(S.data.accounts, ds.id);
@@ -1518,10 +1579,25 @@
     'prepare-next': prepareNextBudget,
     'add-goal': () => goalForm(),
     'edit-goal': (ds) => goalForm(find(S.data.goals, ds.id)),
-    'del-goal': (ds) => confirmModal('Supprimer cet objectif et son historique de versements ?', () => { S.data.goals = S.data.goals.filter((g) => g.id !== ds.id); }),
+    'del-goal': (ds) => { const g = find(S.data.goals, ds.id); confirmModal(g.accountId ? "Supprimer cet objectif, son historique de versements et son compte dédié ? Les transferts des versements sont supprimés : l'argent revient sur les comptes d'origine." : 'Supprimer cet objectif et son historique de versements ?', () => {
+      const tids = new Set((g.contributions || []).map((c) => c.transferId).filter(Boolean));
+      S.data.transfers = S.data.transfers.filter((x) => !tids.has(x.id));
+      const aid = g.accountId;
+      if (aid && S.data.accounts.length > 1) {
+        const used = S.data.incomes.some((x) => x.accountId === aid) || S.data.expenses.some((x) => x.accountId === aid) || S.data.recurring.some((x) => x.accountId === aid)
+          || S.data.transfers.some((x) => x.from === aid || x.to === aid) || S.data.profile.salary.accountId === aid;
+        const a = S.data.accounts.find((x) => x.id === aid);
+        if (used) { if (a) a.archived = true; } else S.data.accounts = S.data.accounts.filter((x) => x.id !== aid);
+        setSel(S.sel.filter((id) => id !== aid));
+      }
+      S.data.goals = S.data.goals.filter((x) => x.id !== g.id);
+    }); },
     'add-contrib': (ds) => contribForm(find(S.data.goals, ds.id), false),
     withdraw: (ds) => contribForm(find(S.data.goals, ds.id), true),
-    'del-contrib': (ds) => confirmModal('Supprimer ce versement ?', () => { const g = find(S.data.goals, ds.id); g.contributions = g.contributions.filter((c) => c.id !== ds.cid); }),
+    'del-contrib': (ds) => { const g = find(S.data.goals, ds.id); const c = (g.contributions || []).find((x) => x.id === ds.cid); confirmModal(c && c.transferId ? 'Supprimer ce versement ? Le transfert associé est supprimé aussi.' : 'Supprimer ce versement ?', () => {
+      g.contributions = g.contributions.filter((x) => x.id !== ds.cid);
+      if (c && c.transferId) S.data.transfers = S.data.transfers.filter((x) => x.id !== c.transferId);
+    }); },
     'auto-percents': () => {
       const rec = FC.recommendedPercents(S.data, today());
       const form = document.querySelector('form[data-form="percents"]');

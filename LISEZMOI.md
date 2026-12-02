@@ -14,6 +14,21 @@ et enregistre les **mêmes fichiers CSV** dans votre Dropbox (OneDrive reste pos
 - Dans ce dossier : `comptes.csv` et `utilisateurs/<nom>/*.csv`, exactement comme le dossier `donnees/` du PC
   (vérifié par les tests : fichiers identiques octet pour octet).
 
+## Nouveautés (version 4)
+
+- **Un compte par objectif d'épargne** : au premier versement ou retrait, l'objectif reçoit son propre compte
+  (« Objectif … », type Compte d'épargne). Un versement est un vrai transfert depuis le compte choisi
+  (« L'argent vient du compte ») ; un retrait renvoie l'argent vers le compte choisi. La répartition du salaire
+  part du compte qui reçoit le salaire. Versement et transfert restent liés (suppression et modification).
+  Pour un objectif existant, le premier versement propose de transférer l'épargne déjà constituée.
+- **Compte courant par défaut** : à l'ouverture, les pages affichent le compte courant ; « Tous » reste à un geste.
+- **Supprimer n'importe quelle opération** : bouton « Supprimer » dans les fenêtres de modification
+  (dépense, revenu, transfert), donc aussi depuis « Dernières opérations ».
+- **Tableau de bord** : la carte « Solde disponible du mois » est retirée.
+- **Interface téléphone revue** : Épargne, Historique & bilan, Dépenses récurrentes, filtres et catégories
+  ne débordent plus de l'écran.
+- CSV : colonnes `compte_id` dans `objectifs.csv` et `transfert_id` dans `versements.csv` (anciens fichiers toujours lus).
+
 ## Nouveauté : transferts entre comptes
 
 - Bouton **⇄ Transfert** (bouton « + » sur téléphone, en haut sur ordinateur, ou « ⇄ Transférer » sur la carte d'un compte) :

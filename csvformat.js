@@ -50,8 +50,8 @@
     depenses: ['id', 'date', 'montant', 'categorie_id', 'type', 'libelle', 'recurrente_id', 'compte_id'],
     recurrentes: ['id', 'libelle', 'montant', 'categorie_id', 'jour', 'debut', 'fin', 'active', 'mois_ignores', 'compte_id'],
     budgets: ['mois', 'categorie_id', 'montant'],
-    objectifs: ['id', 'nom', 'type', 'montant_cible', 'date_limite', 'cree_le', 'pourcentage_salaire', 'archive'],
-    versements: ['id', 'objectif_id', 'date', 'montant', 'note'],
+    objectifs: ['id', 'nom', 'type', 'montant_cible', 'date_limite', 'cree_le', 'pourcentage_salaire', 'archive', 'compte_id'],
+    versements: ['id', 'objectif_id', 'date', 'montant', 'note', 'transfert_id'],
     comptes_bancaires: ['id', 'nom', 'type', 'couleur', 'solde_initial', 'archive'],
     transferts: ['id', 'date', 'montant', 'compte_debite', 'compte_credite', 'libelle'],
   };
@@ -95,9 +95,9 @@
       for (const [cid, m] of Object.entries(bg.categories || {})) budgets.push({ mois, categorie_id: cid, montant: m });
     }
     f['budgets.csv'] = toCSV(T.budgets, budgets);
-    f['objectifs.csv'] = toCSV(T.objectifs, (d.goals || []).map((g) => ({ id: g.id, nom: g.name, type: g.type, montant_cible: g.target, date_limite: g.deadline || '', cree_le: g.createdAt || '', pourcentage_salaire: g.percent || 0, archive: yn(g.archived) })));
+    f['objectifs.csv'] = toCSV(T.objectifs, (d.goals || []).map((g) => ({ id: g.id, nom: g.name, type: g.type, montant_cible: g.target, date_limite: g.deadline || '', cree_le: g.createdAt || '', pourcentage_salaire: g.percent || 0, archive: yn(g.archived), compte_id: g.accountId || '' })));
     const vers = [];
-    for (const g of d.goals || []) for (const c of g.contributions || []) vers.push({ id: c.id, objectif_id: g.id, date: c.date, montant: c.amount, note: c.note || '' });
+    for (const g of d.goals || []) for (const c of g.contributions || []) vers.push({ id: c.id, objectif_id: g.id, date: c.date, montant: c.amount, note: c.note || '', transfert_id: c.transferId || '' });
     f['versements.csv'] = toCSV(T.versements, vers);
     f['transferts.csv'] = toCSV(T.transferts, (d.transfers || []).map((t) => ({ id: t.id, date: t.date, montant: t.amount, compte_debite: t.from, compte_credite: t.to, libelle: t.label || '' })));
     f['comptes_bancaires.csv'] = toCSV(T.comptes_bancaires, (d.accounts || []).map((a) => ({ id: a.id, nom: a.name, type: a.type, couleur: a.color, solde_initial: a.initialBalance || 0, archive: yn(a.archived) })));
@@ -136,11 +136,14 @@
       transfers: rd('transferts').filter((t) => t.id && ids.has(t.compte_debite) && ids.has(t.compte_credite) && t.compte_debite !== t.compte_credite)
         .map((t) => ({ id: t.id, date: t.date, amount: n(t.montant), from: t.compte_debite, to: t.compte_credite, label: t.libelle || '' })),
       budgets,
-      goals: rd('objectifs').map((g) => ({
-        id: g.id, name: g.nom, type: g.type || 'autre', target: n(g.montant_cible), deadline: g.date_limite || '', createdAt: g.cree_le || '',
-        percent: n(g.pourcentage_salaire), archived: b(g.archive),
-        contributions: vers.filter((v) => v.objectif_id === g.id).map((v) => ({ id: v.id, date: v.date, amount: n(v.montant), note: v.note })),
-      })),
+      // Compte dédié de l'objectif et transfert de chaque versement (v3.1) : colonnes absentes des anciens fichiers.
+      goals: rd('objectifs').map((g) => {
+        const o = { id: g.id, name: g.nom, type: g.type || 'autre', target: n(g.montant_cible), deadline: g.date_limite || '', createdAt: g.cree_le || '',
+          percent: n(g.pourcentage_salaire), archived: b(g.archive),
+          contributions: vers.filter((v) => v.objectif_id === g.id).map((v) => { const c = { id: v.id, date: v.date, amount: n(v.montant), note: v.note }; if (v.transfert_id) c.transferId = v.transfert_id; return c; }) };
+        if (g.compte_id && ids.has(g.compte_id)) o.accountId = g.compte_id;
+        return o;
+      }),
     };
   }
 
